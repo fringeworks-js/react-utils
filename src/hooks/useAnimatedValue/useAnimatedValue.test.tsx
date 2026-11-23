@@ -140,6 +140,55 @@ describe('useAnimatedValue', () => {
     expect(result.current).toBe('b');
   });
 
+  it('formatter を指定すると変えた値を返し、同じ値では再レンダリングしない', () => {
+    let renderCount = 0;
+    const { result } = renderHook(
+      ({ value }: { value: number }) => {
+        renderCount += 1;
+        return useAnimatedValue(value, {
+          duration: 100,
+          formatter: (v) => `${Math.floor(v / 10)}`,
+          initialValue: 0,
+        });
+      },
+      { initialProps: { value: 100 } },
+    );
+    expect(result.current).toBe('0');
+    const rendersBefore = renderCount;
+
+    frames.frame(5);
+    expect(renderCount).toBe(rendersBefore);
+    frames.frame(25);
+    expect(result.current).toBe('2');
+    frames.frame(28);
+    expect(renderCount).toBe(rendersBefore + 1);
+    frames.frame(100);
+    expect(result.current).toBe('10');
+  });
+
+  it('日付は interpolate を省略でき、時刻で線形に補間する', () => {
+    const { result, rerender } = renderHook(
+      ({ value }: { value: Date }) =>
+        useAnimatedValue(value, {
+          duration: 100,
+          formatter: new Intl.DateTimeFormat('en-US', {
+            timeZone: 'UTC',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }),
+        }),
+      { initialProps: { value: new Date(Date.UTC(2026, 0, 1)) } },
+    );
+    expect(result.current).toBe('01/01/2026');
+
+    rerender({ value: new Date(Date.UTC(2026, 0, 11)) });
+    frames.frame(50);
+    expect(result.current).toBe('01/06/2026');
+    frames.frame(100);
+    expect(result.current).toBe('01/11/2026');
+  });
+
   it('isEqual で同じとみなした値では再生しない', () => {
     const isEqual = (a: number[], b: number[]) => a[0] === b[0];
     const interpolate = (a: number[], b: number[]) => (t: number) => [

@@ -1,11 +1,12 @@
 import { playInterpolator } from '@fringeworks/web-utils';
 import { useEffect, useRef, useState } from 'react';
+import {
+  _formatValue,
+  _interpolateDefault,
+  _isSameValue,
+} from '../../_internal/_animatedValue';
 import useLatestRef from '../useLatestRef/useLatestRef';
-import type { UseAnimationEffectOptions } from './types';
-
-// 数値を線形に補間する
-const interpolateNumber = (a: number, b: number) => (t: number) =>
-  a + (b - a) * t;
+import type { Formatter, UseAnimationEffectOptions } from './types';
 
 /**
  * 値が変わったときに、前の値から新しい値へアニメーションし、途中の値をフレームごとにコールバックに渡すhook
@@ -13,39 +14,75 @@ const interpolateNumber = (a: number, b: number) => (t: number) =>
  * 途中の値ではレンダリングしないので、DOM に直接書くなど、React を通さずに表示を変えるときに使う。
  * 戻り値は最後まで再生し終えた値で、再生している間は前の値のまま。最後まで再生したときにだけ再レンダリングする。
  * アニメーションの途中で値が変わった場合は、その時点の途中の値から新しい値へ再生し直す（戻り値は変わらない）。
+ * ちょうどその時点の途中の値に変わった場合は、再生せずに戻り値をその値にする。
+ * `formatter` を指定すると、コールバックに渡す値と戻り値を `formatter` で変えた値にし、前と同じならコールバックを呼ばない。
  * 再生には web-utils の `playInterpolator`（requestAnimationFrame）を使う。
- * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない。
+ * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない（`formatter` は次のフレームから新しいものを使う）。
  * 比較が毎回falseになる値（レンダリング中に作るオブジェクトや配列など）を渡すと
  * 再レンダリングが止まらなくなるため、参照が安定した値を渡すか、`isEqual`を指定すること。
  *
  * @param value 新しい値
- * @param callback フレームごとに途中の値を受け取る関数
- * @param options オプション。数値以外の値では `interpolate` が必須
- * @returns 最後まで再生し終えた値（interpolator が `t` = 1 で返した値）。初回は `value`（`initialValue` を指定した場合はそれ）
+ * @param callback フレームごとに途中の値（`formatter` を指定した場合は変えた値）を受け取る関数
+ * @param options オプション。数値と日付以外の値では `interpolate` が必須
+ * @returns 最後まで再生し終えた値（interpolator が `t` = 1 で返した値を `formatter` で変えたもの）。
+ * 初回は `value`（`initialValue` を指定した場合はそれ）
  */
 function useAnimationEffect(
   value: number,
   callback: (value: number) => void,
-  options?: UseAnimationEffectOptions<number>,
+  options?: UseAnimationEffectOptions<number> & { formatter?: undefined },
 ): number;
+function useAnimationEffect<R>(
+  value: number,
+  callback: (value: R) => void,
+  options: UseAnimationEffectOptions<number, R> & {
+    formatter: Formatter<number, R>;
+  },
+): R;
+function useAnimationEffect(
+  value: Date,
+  callback: (value: Date) => void,
+  options?: UseAnimationEffectOptions<Date> & { formatter?: undefined },
+): Date;
+function useAnimationEffect<R>(
+  value: Date,
+  callback: (value: R) => void,
+  options: UseAnimationEffectOptions<Date, R> & {
+    formatter: Formatter<Date, R>;
+  },
+): R;
 function useAnimationEffect<T>(
   value: T,
   callback: (value: T) => void,
   options: UseAnimationEffectOptions<T> &
-    Required<Pick<UseAnimationEffectOptions<T>, 'interpolate'>>,
+    Required<Pick<UseAnimationEffectOptions<T>, 'interpolate'>> & {
+      formatter?: undefined;
+    },
 ): T;
-function useAnimationEffect<T>(
+function useAnimationEffect<T, R>(
   value: T,
-  callback: (value: T) => void,
-  options: UseAnimationEffectOptions<T> = {},
-): T {
-  const isEqual = options.isEqual ?? Object.is;
+  callback: (value: R) => void,
+  options: UseAnimationEffectOptions<T, R> &
+    Required<
+      Pick<UseAnimationEffectOptions<T, R>, 'interpolate' | 'formatter'>
+    >,
+): R;
+function useAnimationEffect<T, R>(
+  value: T,
+  callback: (value: R) => void,
+  options: UseAnimationEffectOptions<T, R> = {},
+): R {
+  const isEqual = options.isEqual ?? _isSameValue;
+  const startValue =
+    options.initialValue !== undefined ? options.initialValue : value;
   const [target, setTarget] = useState(value);
   const [settledValue, setSettledValue] = useState(() =>
-    options.initialValue !== undefined ? options.initialValue : value,
+    _formatValue(options.formatter, startValue),
   );
-  // 再生を始めるときに、その時点の値（途中なら途中の値）を読むための参照（コールバックの中でだけ書き換える）
-  const currentRef = useRef(settledValue);
+  // 再生を始めるときに、その時点の値（途中なら途中の値）を読むための参照（エフェクトとコールバックの中でだけ書き換える）
+  const currentRef = useRef(startValue);
+  // 最後に表示した値（formatter で変えた値）。同じ値でコールバックを呼ばないために使う
+  const outputRef = useRef(settledValue);
   const callbackRef = useLatestRef(callback);
   const optionsRef = useLatestRef(options);
 
@@ -56,31 +93,40 @@ function useAnimationEffect<T>(
 
   useEffect(() => {
     const {
-      interpolate = interpolateNumber as unknown as NonNullable<
-        UseAnimationEffectOptions<T>['interpolate']
+      interpolate = _interpolateDefault as unknown as NonNullable<
+        UseAnimationEffectOptions<T, R>['interpolate']
       >,
       duration,
       ease,
-      isEqual: isEqualLatest = Object.is,
+      isEqual: isEqualLatest = _isSameValue,
     } = optionsRef.current;
+    // 途中の値を formatter で変え、前に表示した値と違うときだけコールバックに渡す
+    const show = (next: T) => {
+      currentRef.current = next;
+      const output = _formatValue(optionsRef.current.formatter, next);
+      if (!Object.is(output, outputRef.current)) {
+        outputRef.current = output;
+        callbackRef.current(output);
+      }
+    };
+    const settle = () => {
+      const output = outputRef.current;
+      setSettledValue((prev) => (Object.is(prev, output) ? prev : output));
+    };
     const from = currentRef.current;
     // 今の値が目標の値なら再生しない（マウントしたとき（initialValue が無い場合）や、
     // 再生の途中で、ちょうどその時点の値に変わったとき）。
-    // 途中の値で止まっている場合もあるので、今の値を戻り値に反映する（同じなら前の値を返して更新を省く）
+    // 途中の値で止まっている場合もあるので、今の値を戻り値に反映する
     if (isEqualLatest(from, target)) {
-      setSettledValue((prev) => (isEqualLatest(prev, from) ? prev : from));
+      show(from);
+      settle();
       return;
     }
-    let last = from;
-    return playInterpolator(
-      interpolate(from, target),
-      (next) => {
-        last = next;
-        currentRef.current = next;
-        callbackRef.current(next);
-      },
-      { duration, ease, onFinish: () => setSettledValue(() => last) },
-    );
+    return playInterpolator(interpolate(from, target), show, {
+      duration,
+      ease,
+      onFinish: settle,
+    });
   }, [target, callbackRef, optionsRef]);
 
   return settledValue;

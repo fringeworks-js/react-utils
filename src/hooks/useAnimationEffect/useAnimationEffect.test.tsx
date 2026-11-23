@@ -192,6 +192,100 @@ describe('useAnimationEffect', () => {
     expect(second).toHaveBeenCalledWith(50);
   });
 
+  describe('formatter', () => {
+    it('コールバックに渡す値と戻り値を formatter で変え、同じ値ではコールバックを呼ばない', () => {
+      const callback = vi.fn();
+      const { result, rerender } = renderHook(
+        ({ value }: { value: number }) =>
+          useAnimationEffect(value, callback, {
+            duration: 100,
+            formatter: (v) => `${Math.floor(v / 10)}`,
+          }),
+        { initialProps: { value: 0 } },
+      );
+      expect(result.current).toBe('0');
+
+      rerender({ value: 100 });
+      frames.frame(5); // 5 → '0' は前と同じ
+      expect(callback).not.toHaveBeenCalled();
+      frames.frame(25);
+      frames.frame(28); // 28 → '2' は前と同じ
+      expect(callback.mock.calls).toEqual([['2']]);
+      expect(result.current).toBe('0');
+
+      frames.frame(100);
+      expect(callback).toHaveBeenLastCalledWith('10');
+      expect(result.current).toBe('10');
+    });
+
+    it('Intl.NumberFormat を渡せる', () => {
+      const callback = vi.fn();
+      const { result, rerender } = renderHook(
+        ({ value }: { value: number }) =>
+          useAnimationEffect(value, callback, {
+            duration: 100,
+            formatter: new Intl.NumberFormat('en-US', {
+              maximumFractionDigits: 0,
+            }),
+          }),
+        { initialProps: { value: 0 } },
+      );
+      rerender({ value: 2000 });
+      frames.frame(50);
+      expect(callback).toHaveBeenLastCalledWith('1,000');
+      frames.frame(100);
+      expect(result.current).toBe('2,000');
+    });
+
+    it('新しい formatter は次のフレームから使う', () => {
+      const callback = vi.fn();
+      const { rerender } = renderHook(
+        ({ value, suffix }: { value: number; suffix: string }) =>
+          useAnimationEffect(value, callback, {
+            duration: 100,
+            formatter: (v) => `${v}${suffix}`,
+          }),
+        { initialProps: { value: 0, suffix: 'px' } },
+      );
+      rerender({ value: 100, suffix: 'px' });
+      frames.frame(25);
+      expect(callback).toHaveBeenLastCalledWith('25px');
+      rerender({ value: 100, suffix: '%' });
+      frames.frame(50);
+      expect(callback).toHaveBeenLastCalledWith('50%');
+    });
+  });
+
+  describe('日付', () => {
+    it('interpolate を省略すると、時刻で線形に補間する', () => {
+      const callback = vi.fn();
+      const { result, rerender } = renderHook(
+        ({ value }: { value: Date }) =>
+          useAnimationEffect(value, callback, { duration: 100 }),
+        { initialProps: { value: new Date(0) } },
+      );
+      rerender({ value: new Date(1000) });
+      frames.frame(50);
+      expect(callback).toHaveBeenLastCalledWith(new Date(500));
+      frames.frame(100);
+      expect(result.current).toEqual(new Date(1000));
+    });
+
+    it('同じ時刻の日付は、作り直しても同じ値とみなす', () => {
+      let renderCount = 0;
+      const { rerender } = renderHook(
+        ({ time }: { time: number }) => {
+          renderCount += 1;
+          return useAnimationEffect(new Date(time), () => {});
+        },
+        { initialProps: { time: 0 } },
+      );
+      rerender({ time: 0 });
+      expect(renderCount).toBe(2);
+      expect(frames.pendingCount).toBe(0);
+    });
+  });
+
   it('アンマウントすると再生を止める', () => {
     const { rerender, unmount } = renderHook(
       ({ value }: { value: number }) =>

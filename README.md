@@ -41,7 +41,6 @@ import useLatestRef from '@fringeworks/react-utils/hooks/useLatestRef';
 | `useExecutionAt()`                              | Returns a value for an Execution Request prop and a function that triggers it          |
 | `useExecutionEffect(request, callback)`         | Runs an operation when it is requested through an Execution Request prop               |
 | `useExecutionLayoutEffect(request, callback)`   | A version of `useExecutionEffect` that runs before the browser paints                  |
-| `useExecutionMark()`                            | Returns an Execution Request without a payload and a function that makes a request     |
 | `useIsHydrated()`                               | Returns whether hydration has finished                                                 |
 | `useIsMounted()`                                | Returns a function that tells whether the component is mounted                         |
 | `useLatestRef(value)`                           | Returns a ref that holds the latest value                                              |
@@ -52,47 +51,57 @@ import useLatestRef from '@fringeworks/react-utils/hooks/useLatestRef';
 
 ### Functions
 
-| Function                                              | Description                                                                |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| `applyDefaultProps(props, ...defaults)`               | Fills `undefined` / `null` props with default values                       |
-| `ensureComponent(component)`                          | Converts a built-in tag (such as `'div'`) into a component                 |
-| `extendElement(element, overrideProps?, ...children)` | Clones an element, merging `className` and `style`                         |
-| `forEachContent(children, callback)`                  | Iterates over elements, strings, and numbers, looking through Fragments    |
-| `forEachElement(children, callback)`                  | Iterates over elements, looking through Fragments                          |
-| `getComponentName(Component)`                         | Returns the name of a component, for use in an HOC's `displayName`         |
-| `markAt()`                                            | Returns a value that increases on every call                               |
-| `setRefCurrent(value, ...refs)`                       | Sets a value to multiple refs and returns a cleanup function               |
-| `transformContent(children, callback)`                | Maps elements, strings, and numbers to an array, looking through Fragments |
-| `transformElement(children, callback)`                | Maps elements to an array, looking through Fragments                       |
+| Function                                              | Description                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `applyDefaultProps(props, ...defaults)`               | Fills `undefined` / `null` props with default values                                               |
+| `createExecutionRequest(payload?)`                    | Creates an Execution Request outside hooks (in a store, a configuration-driven runtime, and so on) |
+| `ensureComponent(component)`                          | Converts a built-in tag (such as `'div'`) into a component                                         |
+| `extendElement(element, overrideProps?, ...children)` | Clones an element, merging `className` and `style`                                                 |
+| `forEachContent(children, callback)`                  | Iterates over elements, strings, and numbers, looking through Fragments                            |
+| `forEachElement(children, callback)`                  | Iterates over elements, looking through Fragments                                                  |
+| `getComponentName(Component)`                         | Returns the name of a component, for use in an HOC's `displayName`                                 |
+| `setRefCurrent(value, ...refs)`                       | Sets a value to multiple refs and returns a cleanup function                                       |
+| `transformContent(children, callback)`                | Maps elements, strings, and numbers to an array, looking through Fragments                         |
+| `transformElement(children, callback)`                | Maps elements to an array, looking through Fragments                                               |
 
 ### `useAnimatedValue`
 
 ```ts
-useAnimatedValue(value: number, options?: UseAnimatedValueOptions<number>): number
-useAnimatedValue<T>(value: T, options: UseAnimatedValueOptions<T>): T // interpolate is required
+useAnimatedValue<T, R = T>(value: T, options?: UseAnimatedValueOptions<T, R>): R
 ```
 
 When `value` changes, animates from the displayed value to the new value and returns the value in between. If the value changes during an animation, it heads to the new value from the value at that time. Playback uses `playInterpolator` (`requestAnimationFrame`) from [`@fringeworks/web-utils`](https://www.npmjs.com/package/@fringeworks/web-utils).
 
-Because the value in between is stored in state, it re-renders on every frame while animating. To write the values in between directly to the DOM and avoid re-rendering, use [`useAnimationEffect`](#useanimationeffect).
+Because the value in between is stored in state, it re-renders whenever the value changes while animating. To write the values in between directly to the DOM and avoid re-rendering, use [`useAnimationEffect`](#useanimationeffect).
 
 - On the first render, it returns `value` as is. With `initialValue`, it animates from `initialValue` to `value` on mount (such as a count-up when shown)
-- Numbers are interpolated linearly. For other values, or to change how values are interpolated, pass a function that creates an interpolator from two values to `interpolate`. You can use `interpolate`, `interpolateRgb`, and others from d3-interpolate, or functions from [`@fringeworks/interpolate`](https://www.npmjs.com/package/@fringeworks/interpolate)
-- The returned value has the same type as `value`, so that the next animation can start from the displayed value when the value changes midway. To show a formatted string, format the returned value when you render it
-- `interpolate`, `duration`, and `ease` are read when an animation starts. Changing them does not restart the animation
-- Passing values that never compare equal (objects or arrays created during rendering) re-renders endlessly. Pass values with stable references, or specify `isEqual`
-- During SSR, it returns `value` (or `initialValue` when specified)
+- For numbers and dates, `interpolate` can be omitted, and they are interpolated linearly (dates by their time values). For other values, or to change how values are interpolated, pass a function that creates an interpolator from two values to `interpolate`. You can use `interpolate`, `interpolateRgb`, and others from d3-interpolate, or functions from [`@fringeworks/interpolate`](https://www.npmjs.com/package/@fringeworks/interpolate)
+- With `formatter`, it returns the animated value converted by `formatter` (such as a string to display). The animation itself runs on the original values, so it can continue from the value at that time when the value changes midway. When the converted value is the same as before (`Object.is`), the re-render is skipped (for a count-up shown as integers, it re-renders only on frames where the display changes)
+- `interpolate`, `duration`, and `ease` are read when an animation starts. Changing them does not restart the animation. A new `formatter` is used from the next frame
+- Dates with the same time are considered the same value. Other values are compared with `Object.is`, so passing values that never compare equal (objects or arrays created during rendering) re-renders endlessly. Pass values with stable references, or specify `isEqual`
+- During SSR, it returns `value` (or `initialValue` when specified) converted by `formatter`
 
 ```tsx
 import { stepInterpolator } from '@fringeworks/interpolate';
 import { interpolateRgb } from 'd3-interpolate';
 
-const count = useAnimatedValue(total, { duration: 800 });
-<span>{Math.round(count).toLocaleString()}</span>;
+const price = useAnimatedValue(total, {
+  duration: 800,
+  formatter: new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+  }),
+});
+<span>{price}</span>; // '$6,600.00' and so on
+
+const day = useAnimatedValue(deadline, {
+  formatter: new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }),
+});
 
 // Switch in 5 steps
 const stepped = useAnimatedValue(total, {
   interpolate: (a, b) => stepInterpolator((t) => a + (b - a) * t, 5),
+  formatter: (value) => Math.round(value).toLocaleString(),
 });
 
 const color = useAnimatedValue(isError ? 'red' : 'green', {
@@ -100,27 +109,23 @@ const color = useAnimatedValue(isError ? 'red' : 'green', {
 });
 ```
 
-| Option          | Type                                    | Description                                                                                                                                              |
-| --------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `interpolate?`  | `(a: T, b: T) => (t: number) => T`      | Creates an interpolator from the displayed value `a` and the new value `b`. Required for non-number values. Defaults to linear interpolation for numbers |
-| `duration?`     | `number`                                | The animation time in milliseconds. Defaults to `250`                                                                                                    |
-| `ease?`         | `(t: number) => number`                 | An easing function applied to the elapsed fraction. Defaults to linear                                                                                   |
-| `initialValue?` | `T`                                     | The value shown on mount. When specified, animates from this value to `value`                                                                            |
-| `isEqual?`      | `(oldValue: T, newValue: T) => boolean` | A comparison function that returns `true` when the values are considered the same. Defaults to `Object.is`                                               |
+| Option          | Type                              | Description                                                                                                                                                                                              |
+| --------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interpolate?`  | `(a: T, b: T) => Interpolator<T>` | Creates an interpolator from the displayed value `a` and the new value `b`. Required for values other than numbers and dates. Defaults to linear interpolation for numbers and dates                     |
+| `formatter?`    | `Formatter<T, R>`                 | Converts the animated value into the returned value. Objects with a `format` method, such as `Intl.NumberFormat` and `Intl.DateTimeFormat`, are also accepted. When omitted, the value is returned as is |
+| `duration?`     | `number`                          | The animation time in milliseconds. Defaults to `250`                                                                                                                                                    |
+| `ease?`         | `EasingFunction`                  | An easing function applied to the elapsed fraction. Defaults to linear                                                                                                                                   |
+| `initialValue?` | `T`                               | The value shown on mount. When specified, animates from this value to `value`                                                                                                                            |
+| `isEqual?`      | `EqualityFunction<T>`             | A comparison function that returns `true` when the values are considered the same. When omitted, dates are compared by time and other values with `Object.is`                                            |
 
 ### `useAnimationEffect`
 
 ```ts
-useAnimationEffect(
-  value: number,
-  callback: (value: number) => void,
-  options?: UseAnimationEffectOptions<number>,
-): number
-useAnimationEffect<T>(
+useAnimationEffect<T, R = T>(
   value: T,
-  callback: (value: T) => void,
-  options: UseAnimationEffectOptions<T>, // interpolate is required
-): T
+  callback: (value: R) => void,
+  options?: UseAnimationEffectOptions<T, R>,
+): R
 ```
 
 When `value` changes, animates from the previous value to the new value and passes the value in between to `callback` on every frame. It does not render with the values in between, so use it to update the display without going through React, such as by writing directly to the DOM.
@@ -128,8 +133,9 @@ When `value` changes, animates from the previous value to the new value and pass
 The return value is the value that finished playing. It stays at the previous value while animating, and changes to the new value, with a re-render, only when playback reaches the end.
 
 - On the first render, it returns `value`. With `initialValue`, it animates from `initialValue` to `value` on mount and returns `initialValue` until it finishes
-- If the value changes during an animation, it heads to the new value from the value in between at that time. The return value stays at the value that last finished playing
+- If the value changes during an animation, it heads to the new value from the value in between at that time. The return value stays at the value that last finished playing. If the value changes to exactly the value in between at that time, it does not play and sets the return value to that value
 - The return value is what the interpolator returned at `t` = 1 (usually the same as `value`)
+- With `formatter`, the value passed to `callback` and the return value are converted by `formatter`. When the converted value is the same as before (`Object.is`), `callback` is not called
 - The latest `callback` at the time of each call is used
 - The options and the handling of interpolation, comparison, and SSR are the same as `useAnimatedValue`
 
@@ -138,13 +144,13 @@ function Counter({ value }: { value: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const settled = useAnimationEffect(
     value,
-    (v) => {
-      ref.current!.firstChild!.nodeValue = Math.round(v).toLocaleString();
+    (text) => {
+      ref.current!.firstChild!.nodeValue = text;
     },
-    { duration: 800 },
+    { duration: 800, formatter: new Intl.NumberFormat('en-US') },
   );
 
-  return <span ref={ref}>{Math.round(settled).toLocaleString()}</span>;
+  return <span ref={ref}>{settled}</span>;
 }
 ```
 
@@ -296,81 +302,87 @@ useExecutionAt<P = void>(): UseExecutionAtResult<P>
 
 A hook for components that wrap a part with an imperative API, letting you call its methods through props. It returns a value to pass to an Execution Request prop (a prop ending with `At`, such as `undoAt`) and a function that triggers it.
 
-- `request.at` is `0` initially and increases every time `execute` is called. The receiving side runs the operation with `useExecutionEffect` / `useExecutionLayoutEffect`. Use `useExecutionMark` when no payload is needed.
+- `request` is `undefined` (not requested yet) initially, and becomes a new request (`{ at, payload }`) every time `execute` is called. The receiving side runs the operation with `useExecutionEffect` / `useExecutionLayoutEffect`.
+- For an operation without a payload (such as `focus()`), omit `P` (`useExecutionAt()`).
+- If `P` does not include `undefined`, the payload of `execute` is required. To make it optional, include `undefined` in `P` (`useExecutionAt<number | undefined>()`).
 - `execute` always keeps the same reference.
+- If `execute` is called multiple times before the next render, only the last request is passed. Requests from separate events are all run. To run operations made in one handler in order and as many times as they are made, use a ref (`useImperativeHandle`), or put them into the payload of one request.
 
 ```tsx
 const [undoAt, undo] = useExecutionAt<string>();
+const [focusAt, focus] = useExecutionAt();
 
 <button onClick={() => undo('no-123')}>Undo</button>
-<WrappedImperativeComponent undoAt={undoAt} />
+<button onClick={focus}>Focus</button>
+<WrappedImperativeComponent undoAt={undoAt} focusAt={focusAt} />
 ```
 
 ### `useExecutionEffect`
 
 ```ts
-useExecutionEffect<P = void>(
-  request: ExecutionRequest<P> | ExecutionMark | undefined,
-  callback: (payload: P | undefined) => void,
+useExecutionEffect<P>(
+  request: ExecutionRequest<P> | undefined,
+  callback: (payload: P) => void,
+): void
+useExecutionEffect(
+  request: AnyExecutionRequest | undefined,
+  callback: () => void,
 ): void
 ```
 
-The receiving counterpart of `useExecutionAt` and `useExecutionMark`. When an operation is requested through an Execution Request prop, it runs `callback` with the request's `payload`. The operation runs after the browser paints (`useEffect`).
+The receiving counterpart of `useExecutionAt` and `createExecutionRequest`. When an operation is requested through an Execution Request prop, it runs `callback`. The operation runs after the browser paints (`useEffect`).
 
+- An operation that uses a payload receives `ExecutionRequest<P>`, and `callback` receives the payload. An operation that does not use a payload receives `AnyExecutionRequest` (a request with any payload, or an `ExecutionMark` you create yourself).
 - It runs only when the mark (`request.at`, or the value of an `ExecutionMark`) changes. `payload` is not compared.
-- A request that was already passed at mount is not run (the mark at mount is the baseline).
+- At mount, it runs a request that no component has run yet (one created by `useExecutionAt` or `createExecutionRequest`). So an operation requested at the same time as the component is rendered (for example, start editing and focus the input) is run.
+- At mount, it does not run a request that another component has already run, or an `ExecutionMark`. A component recreated with a different `key`, or shown again after being hidden, does not run an old request again.
 - It does not run when the mark is `0` (not requested yet).
-- When it receives an `ExecutionMark`, the `payload` passed to `callback` is `undefined`. The mark does not have to be created by `markAt()` (any value that differs on every request works).
-- If multiple requests are made before the next render, only the last one is run.
+- If multiple requests are made before the next render, only the last one is run. Different operations requested in one event run in the order of the receiving component's hooks, not in the order they were requested.
+- When the same request is passed to multiple mounted components, each of them runs it. When multiple components that receive the same request are mounted at the same time, only the first one runs it.
 - The latest `callback` is called. Changing the reference of `callback` does not run it.
 - An `undefined` `request` is treated as no request, so an optional prop can be passed as is.
 
-```tsx
-type Props = { undoAt?: ExecutionRequest<string> };
+The effect of an operation does not survive recreating the component or the wrapped instance. Pass what should remain after recreating (the scroll position, filters, and so on) as a value prop. Initialize an instance in the effect that creates it, from the values received as props.
 
-function WrappedImperativeComponent({ undoAt }: Props) {
+When a group passes a request to the parts inside it, pass the request object as is (do not copy it or take only `at`), and choose the target by a key that does not change (put a name or an id in the payload), not by an index. With an index, after the order changes, a part that comes to that position receives the old request and runs it.
+
+```tsx
+type Props = {
+  undoAt?: ExecutionRequest<string>;
+  focusAt?: AnyExecutionRequest;
+};
+
+function WrappedImperativeComponent({ undoAt, focusAt }: Props) {
   const instance = useConstant(() => createImperativeComponent());
   useExecutionEffect(undoAt, (payload) => {
     instance.undo(payload);
+  });
+  useExecutionEffect(focusAt, () => {
+    instance.focus();
   });
   // ...
 }
 ```
 
-| Parameter  | Type                                | Description                                      |
-| ---------- | ----------------------------------- | ------------------------------------------------ |
-| `request`  | `ExecutionRequest<P> \| undefined`  | The value of the received Execution Request prop |
-| `callback` | `(payload: P \| undefined) => void` | The operation to run when requested              |
+| Parameter  | Type                                                                    | Description                                                                                          |
+| ---------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `request`  | `ExecutionRequest<P> \| undefined` / `AnyExecutionRequest \| undefined` | The value of the received Execution Request prop                                                     |
+| `callback` | `(payload: P) => void` / `() => void`                                   | The operation to run when requested. It receives the payload when `request` is `ExecutionRequest<P>` |
 
 ### `useExecutionLayoutEffect`
 
 ```ts
-useExecutionLayoutEffect<P = void>(
-  request: ExecutionRequest<P> | ExecutionMark | undefined,
-  callback: (payload: P | undefined) => void,
+useExecutionLayoutEffect<P>(
+  request: ExecutionRequest<P> | undefined,
+  callback: (payload: P) => void,
+): void
+useExecutionLayoutEffect(
+  request: AnyExecutionRequest | undefined,
+  callback: () => void,
 ): void
 ```
 
 A version of `useExecutionEffect` that runs the operation before the browser paints (`useLayoutEffect`). Use it for operations whose result should be reflected before painting, such as adjusting the scroll position or measuring again. Requests and parameters are handled the same way as `useExecutionEffect`.
-
-### `useExecutionMark`
-
-```ts
-useExecutionMark(): UseExecutionMarkResult
-```
-
-A version of `useExecutionAt` without a payload. It returns an Execution Request without a payload (`ExecutionMark`, which is a number) and a function that makes a request. Use it to run methods that take no arguments, such as `focus()` or `reset()` of an imperative part, through props.
-
-- The value is `0` (not requested yet) initially, and becomes a new value created by `markAt()` every time `execute` is called.
-- `execute` always keeps the same reference.
-- You may create an `ExecutionMark` yourself without this hook (for example, a value in a store or configuration). In that case, **make it different from the previous value on every request**. Passing the same value again is not treated as a new request. `markAt()` returns a different value on every call.
-
-```tsx
-const [focusAt, focus] = useExecutionMark();
-
-<button onClick={focus}>Focus</button>
-<WrappedImperativeComponent focusAt={focusAt} />
-```
 
 ### `useIsHydrated`
 
@@ -426,10 +438,10 @@ Returns the previous value. It returns `initialValue` until the value changes fo
 
 When the value changes, the previous value is updated by a state update during rendering (no extra commit or effect run happens). Therefore, passing a value whose comparison is always `false` (such as an object or array created during rendering) causes endless re-rendering. Pass a value with a stable reference, or specify `isEqual`.
 
-| Option          | Type                                    | Description                                                                           |
-| --------------- | --------------------------------------- | ------------------------------------------------------------------------------------- |
-| `initialValue?` | `T`                                     | The value returned until the value changes for the first time                         |
-| `isEqual?`      | `(oldValue: T, newValue: T) => boolean` | A comparison that returns `true` for values considered equal. Defaults to `Object.is` |
+| Option          | Type                  | Description                                                                           |
+| --------------- | --------------------- | ------------------------------------------------------------------------------------- |
+| `initialValue?` | `T`                   | The value returned until the value changes for the first time                         |
+| `isEqual?`      | `EqualityFunction<T>` | A comparison that returns `true` for values considered equal. Defaults to `Object.is` |
 
 ### `useRerender`
 
@@ -500,6 +512,27 @@ Limitations:
 - Only string keys of `defaults` are applied (symbol keys are ignored).
 - When the type of `props` is a union, `defaults` can only contain keys common to all members.
 
+### `createExecutionRequest`
+
+```ts
+createExecutionRequest<P>(payload: P): ExecutionRequest<P>
+createExecutionRequest<P = void>(...args: ExecutionArgs<P>): ExecutionRequest<P>
+```
+
+Creates an Execution Request. Use it to make a request outside hooks, such as in a store (Redux and so on) or a configuration-driven runtime. Like `execute` of `useExecutionAt`, it creates a request that has not been run yet, so a receiving component mounted later runs it at mount.
+
+- Create it in an event handler or a store action. Creating it during rendering makes a new request on every render.
+- Pass the created request as is. A copied request, or only its `at`, is still run by mounted components, but is not run at mount.
+- Set a request you no longer need back to `undefined`. A store lives longer than components, so a request that has not been run may be run by a component rendered later.
+- To cancel a request, set it back to `undefined`.
+- If `P` does not include `undefined`, the payload is required.
+
+```ts
+// A store action
+set({ focusAt: createExecutionRequest() });
+set({ scrollToRowAt: createExecutionRequest(50) });
+```
+
 ### `ensureComponent`
 
 ```ts
@@ -567,14 +600,6 @@ Returns the name of a component, for use in an HOC's `displayName` and the like.
 - `displayName` takes precedence over the function name.
 - Returns `Unknown` when neither is available (or both are empty).
 
-### `markAt`
-
-```ts
-markAt(): ExecutionMark
-```
-
-Returns a value that increases on every call. Values start from `1` and are never duplicated. `useExecutionAt` uses it for `request.at`, and `useExecutionMark` uses it for its value.
-
 ### `setRefCurrent`
 
 ```ts
@@ -613,24 +638,31 @@ const items = transformElement(children, (element, index) => (
 
 ### Types
 
-| Type                                | Description                                                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AppliedProps<P, Ds>`               | The return type of `applyDefaultProps`                                                                                                                                               |
-| `ChangeDependencies`                | The dependency values passed to an `xxxOn` prop (first-level properties are compared with `Object.is`)                                                                               |
-| `ControllableStateSetter<T, A>`     | The function returned by `useControllableState` that changes the value                                                                                                               |
-| `CSSPropertiesWithVars`             | `CSSProperties` that also accepts CSS variables (`--name`)                                                                                                                           |
-| `ExecutionFunction<P>`              | The trigger function returned by `useExecutionAt`                                                                                                                                    |
-| `ExecutionRequest<P>`               | The value for an Execution Request prop returned by `useExecutionAt` (`at`, `payload`)                                                                                               |
-| `ExtendableProps`                   | The props of an element that `extendElement` accepts (`className`, `style`)                                                                                                          |
-| `LatestRef<T>`                      | The ref returned by `useLatestRef`                                                                                                                                                   |
-| `ExecutionMark`                     | An execution mark: an Execution Request without a payload, also the return type of `markAt` and the type of `ExecutionRequest`'s `at` (a number; make it different on every request) |
-| `SkippedDefaults`                   | Values skipped by `applyDefaultProps` (`null`, `undefined`, `false`)                                                                                                                 |
-| `UseAnimatedValueOptions<T>`        | The options of `useAnimatedValue`                                                                                                                                                    |
-| `UseAnimationEffectOptions<T>`      | The options of `useAnimationEffect`                                                                                                                                                  |
-| `UseControllableStateOptions<T, A>` | The options of `useControllableState`                                                                                                                                                |
-| `UseExecutionAtResult<P>`           | The return type of `useExecutionAt`                                                                                                                                                  |
-| `UseExecutionMarkResult`            | The return type of `useExecutionMark`                                                                                                                                                |
-| `UsePreviousValueOptions<T>`        | The options of `usePreviousValue`                                                                                                                                                    |
+| Type                                | Description                                                                                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AnyExecutionRequest`               | The Execution Request that an operation without a payload receives: a request with any payload, or an `ExecutionMark`                                                  |
+| `AppliedProps<P, Ds>`               | The return type of `applyDefaultProps`                                                                                                                                 |
+| `ChangeDependencies`                | The dependency values passed to an `xxxOn` prop (first-level properties are compared with `Object.is`)                                                                 |
+| `ControllableStateSetter<T, A>`     | The function returned by `useControllableState` that changes the value                                                                                                 |
+| `CSSPropertiesWithVars`             | `CSSProperties` that also accepts CSS variables (`--name`)                                                                                                             |
+| `EasingFunction`                    | The type of `ease` of `useAnimatedValue` and `useAnimationEffect`, `(t: number) => number` (a type from `@fringeworks/types`)                                          |
+| `EqualityFunction<VALUE>`           | The type of `isEqual` of `useAnimatedValue`, `useAnimationEffect`, and `usePreviousValue`, `(a, b) => boolean` (a type from `@fringeworks/types`)                      |
+| `ExecutionArgs<P>`                  | The parameters of the functions that create an Execution Request (the payload is required if `P` does not include `undefined`)                                         |
+| `ExecutionFunction<P>`              | The trigger function returned by `useExecutionAt`                                                                                                                      |
+| `ExecutionRequest<P>`               | An Execution Request (`at`, `payload`) created by `useExecutionAt` and `createExecutionRequest`                                                                        |
+| `ExecutionMark`                     | An execution mark you create yourself for an operation without a payload (a number; make it different on every request, `0` means not requested yet; not run at mount) |
+| `ExtendableProps`                   | The props of an element that `extendElement` accepts (`className`, `style`)                                                                                            |
+| `FormatFunction<VALUE, RESULT>`     | A function that turns a value into a string or similar (a type from `@fringeworks/types`)                                                                              |
+| `FormatObject<VALUE, RESULT>`       | An object with a `format` method that turns a value into a string or similar (a type from `@fringeworks/types`)                                                        |
+| `Formatter<VALUE, RESULT>`          | A function, or an object with a `format` method, passed to `formatter` of `useAnimatedValue` and `useAnimationEffect` (a type from `@fringeworks/types`)               |
+| `Interpolator<VALUE>`               | The type of the function returned by `interpolate` of `useAnimatedValue` and `useAnimationEffect`, `(t: number) => VALUE` (a type from `@fringeworks/types`)           |
+| `LatestRef<T>`                      | The ref returned by `useLatestRef`                                                                                                                                     |
+| `SkippedDefaults`                   | Values skipped by `applyDefaultProps` (`null`, `undefined`, `false`)                                                                                                   |
+| `UseAnimatedValueOptions<T, R>`     | The options of `useAnimatedValue`                                                                                                                                      |
+| `UseAnimationEffectOptions<T, R>`   | The options of `useAnimationEffect`                                                                                                                                    |
+| `UseControllableStateOptions<T, A>` | The options of `useControllableState`                                                                                                                                  |
+| `UseExecutionAtResult<P>`           | The return type of `useExecutionAt`                                                                                                                                    |
+| `UsePreviousValueOptions<T>`        | The options of `usePreviousValue`                                                                                                                                      |
 
 ## License
 

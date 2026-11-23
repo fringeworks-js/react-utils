@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import markAt from './markAt';
+import markAt from './_markAt';
 
 describe('markAt', () => {
   it('呼び出す度に増加する値を返す', () => {

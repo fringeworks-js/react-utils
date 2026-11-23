@@ -1,11 +1,10 @@
 import { act, render, renderHook } from '@testing-library/react';
 import { StrictMode, useLayoutEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import markAt from '../../utils/markAt';
-import type { ExecutionRequest } from '../useExecutionAt';
+import type { ExecutionRequest } from '../../types';
+import createExecutionRequest from '../../utils/createExecutionRequest';
 import useExecutionAt from '../useExecutionAt';
 import useExecutionLayoutEffect from '../useExecutionLayoutEffect';
-import useExecutionMark from '../useExecutionMark';
 import useExecutionEffect from './useExecutionEffect';
 
 type Hook = typeof useExecutionEffect;
@@ -13,7 +12,7 @@ type Hook = typeof useExecutionEffect;
 /**
  * 呼び出す側と受け取る側を1つの hook で動かす
  */
-const renderPair = (useHook: Hook, callback: (payload?: string) => void) =>
+const renderPair = (useHook: Hook, callback: (payload: string) => void) =>
   renderHook(
     ({ cb }) => {
       const [request, execute] = useExecutionAt<string>();
@@ -23,11 +22,26 @@ const renderPair = (useHook: Hook, callback: (payload?: string) => void) =>
     { initialProps: { cb: callback } },
   );
 
+/**
+ * 要求を props で受け取る部品
+ */
+const renderReceiver = (
+  useHook: Hook,
+  initialRequest: ExecutionRequest<string> | undefined,
+  callback: (payload: string) => void,
+) =>
+  renderHook(
+    ({ request }: { request: ExecutionRequest<string> | undefined }) => {
+      useHook(request, callback);
+    },
+    { initialProps: { request: initialRequest } },
+  );
+
 describe.each([
   ['useExecutionEffect', useExecutionEffect],
   ['useExecutionLayoutEffect', useExecutionLayoutEffect],
 ] as const)('%s', (_, useHook) => {
-  it('初期状態（at: 0）では実行しない', () => {
+  it('初期状態（undefined）では実行しない', () => {
     const callback = vi.fn();
     renderPair(useHook, callback);
 
@@ -93,41 +107,164 @@ describe.each([
     expect(callback.mock.calls).toEqual([['b']]);
   });
 
-  it('マウントより前に出た要求は実行しない', () => {
-    const { result: issuer } = renderHook(() => useExecutionAt<string>());
-    act(() => {
-      issuer.current[1]('before');
-    });
+  it('undefined は要求なしとして扱い、マウントの後に要求に変わったら実行する', () => {
     const callback = vi.fn();
+    const { rerender } = renderReceiver(useHook, undefined, callback);
+    const request = createExecutionRequest('after');
 
-    renderHook(() => {
-      useHook(issuer.current[0], callback);
-    });
-
-    expect(callback).not.toHaveBeenCalled();
-  });
-
-  it('undefined は要求なしとして扱い、マウントの後に出た要求に変わったら実行する', () => {
-    const callback = vi.fn();
-    const { rerender } = renderHook(
-      ({ request }: { request: ExecutionRequest<string> | undefined }) => {
-        useHook(request, callback);
-      },
-      {
-        initialProps: {
-          request: undefined as ExecutionRequest<string> | undefined,
-        },
-      },
-    );
-    const { result: issuer } = renderHook(() => useExecutionAt<string>());
-    act(() => {
-      issuer.current[1]('after');
-    });
-
-    rerender({ request: issuer.current[0] });
+    rerender({ request });
     rerender({ request: undefined });
 
     expect(callback.mock.calls).toEqual([['after']]);
+  });
+
+  describe('マウントしたとき', () => {
+    it('まだどの部品も実行していない要求は、マウントしたときに実行する', () => {
+      const callback = vi.fn();
+      renderReceiver(useHook, createExecutionRequest('before'), callback);
+
+      expect(callback.mock.calls).toEqual([['before']]);
+    });
+
+    it('描くのと同時に要求すると、マウントしたときに実行する', () => {
+      const callback = vi.fn();
+      let start: () => void = () => {};
+
+      function Child({ request }: { request: ExecutionRequest | undefined }) {
+        useHook(request, callback);
+        return null;
+      }
+      function Parent() {
+        const [request, execute] = useExecutionAt();
+        const [visible, setVisible] = useState(false);
+        start = () => {
+          setVisible(true);
+          execute();
+        };
+        return visible ? <Child request={request} /> : null;
+      }
+      render(<Parent />);
+
+      act(() => {
+        start();
+      });
+
+      expect(callback).toHaveBeenCalledTimes(1);
+    });
+
+    it('ほかの部品が実行済みの要求は、作り直した部品で実行しない', () => {
+      const callback = vi.fn();
+      let execute: (payload: string) => void = () => {};
+      let remount: () => void = () => {};
+
+      function Child({
+        request,
+      }: {
+        request: ExecutionRequest<string> | undefined;
+      }) {
+        useHook(request, callback);
+        return null;
+      }
+      function Parent() {
+        const [request, run] = useExecutionAt<string>();
+        const [key, setKey] = useState(0);
+        execute = run;
+        remount = () => {
+          setKey((k) => k + 1);
+        };
+        return <Child key={key} request={request} />;
+      }
+      render(<Parent />);
+
+      act(() => {
+        execute('a');
+      });
+      act(() => {
+        remount();
+      });
+      expect(callback.mock.calls).toEqual([['a']]);
+
+      act(() => {
+        execute('b');
+      });
+      expect(callback.mock.calls).toEqual([['a'], ['b']]);
+    });
+
+    it('写した要求は、まだ実行されていないかが分からないので、マウントしたときに実行しない', () => {
+      const callback = vi.fn();
+      const request = createExecutionRequest('copied');
+      renderReceiver(useHook, { ...request }, callback);
+
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it('同じ要求を受け取る部品が2つ同時にマウントされると、先の1つだけが実行する', () => {
+      const first = vi.fn();
+      const second = vi.fn();
+      const request = createExecutionRequest('a');
+
+      function Receiver({ callback }: { callback: (payload: string) => void }) {
+        useHook(request, callback);
+        return null;
+      }
+      render(
+        <>
+          <Receiver callback={first} />
+          <Receiver callback={second} />
+        </>,
+      );
+
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+    });
+
+    it('StrictMode でも、マウントしたときの要求を1回だけ実行する', () => {
+      const callback = vi.fn();
+      const request = createExecutionRequest('a');
+      renderHook(
+        () => {
+          useHook(request, callback);
+        },
+        { wrapper: StrictMode },
+      );
+
+      expect(callback).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('マウントしている部品は、同じ要求をそれぞれ実行する', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender: rerenderFirst } = renderReceiver(
+      useHook,
+      undefined,
+      first,
+    );
+    const { rerender: rerenderSecond } = renderReceiver(
+      useHook,
+      undefined,
+      second,
+    );
+    const request = createExecutionRequest('a');
+
+    rerenderFirst({ request });
+    rerenderSecond({ request });
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('マウントしている部品は、ほかの部品が実行済みの要求でも、受け取ったら実行する', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const request = createExecutionRequest('a');
+    renderReceiver(useHook, request, first);
+    const { rerender } = renderReceiver(useHook, undefined, second);
+
+    rerender({ request });
+
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
   it('StrictMode でも1回の要求につき1回だけ実行する', () => {
@@ -149,40 +286,6 @@ describe.each([
 
     expect(callback).toHaveBeenCalledTimes(1);
   });
-
-  it('後からマウントした子は、マウントより前の要求を実行せず、その後の要求を実行する', () => {
-    const callback = vi.fn();
-    let execute: (payload?: string) => void = () => {};
-    let show: () => void = () => {};
-
-    function Child({ request }: { request: ExecutionRequest<string> }) {
-      useHook(request, callback);
-      return null;
-    }
-    function Parent() {
-      const [request, run] = useExecutionAt<string>();
-      const [visible, setVisible] = useState(false);
-      execute = run;
-      show = () => {
-        setVisible(true);
-      };
-      return visible ? <Child request={request} /> : null;
-    }
-    render(<Parent />);
-
-    act(() => {
-      execute('before');
-    });
-    act(() => {
-      show();
-    });
-    expect(callback).not.toHaveBeenCalled();
-
-    act(() => {
-      execute('after');
-    });
-    expect(callback.mock.calls).toEqual([['after']]);
-  });
 });
 
 describe('実行のタイミング', () => {
@@ -197,7 +300,7 @@ describe('実行のタイミング', () => {
         order.push('layout');
       });
       useLayoutEffect(() => {
-        if (request.at > 0) {
+        if (request !== undefined) {
           order.push('other layout');
         }
       });
@@ -218,7 +321,7 @@ describe.each([
 ] as const)('%s（ExecutionMark）', (_, useHook) => {
   type MarkProps = {
     mark: number | undefined;
-    callback: (payload: unknown) => void;
+    callback: () => void;
   };
   const renderWith = (initialProps: MarkProps) =>
     renderHook(
@@ -228,27 +331,7 @@ describe.each([
       { initialProps },
     );
 
-  it('useExecutionMark の値が変わるたびに、payload を undefined にして実行する', () => {
-    const callback = vi.fn();
-    const { result } = renderHook(() => {
-      const [focusAt, focus] = useExecutionMark();
-      useHook(focusAt, callback);
-      return focus;
-    });
-
-    expect(callback).not.toHaveBeenCalled();
-
-    act(() => {
-      result.current();
-    });
-    act(() => {
-      result.current();
-    });
-
-    expect(callback.mock.calls).toEqual([[undefined], [undefined]]);
-  });
-
-  it('markAt で作った値でなくても、値が変わるたびに実行する（カウンター、時刻など）', () => {
+  it('値が変わるたびに実行する（カウンター、時刻など）', () => {
     const callback = vi.fn();
     const { rerender } = renderWith({ mark: 0, callback });
 
@@ -290,12 +373,20 @@ describe.each([
     expect(callback).not.toHaveBeenCalled();
   });
 
-  it('マウントの後に undefined から値に変わったら、その値がいつ作られたものでも実行する', () => {
-    const before = markAt();
+  it('payload を使わない操作は、payload のある要求も受け取れる', () => {
     const callback = vi.fn();
-    const { rerender } = renderWith({ mark: undefined, callback });
+    const { rerender } = renderHook(
+      ({ request }: { request: ExecutionRequest<number> | undefined }) => {
+        useHook(request, callback);
+      },
+      {
+        initialProps: {
+          request: undefined as ExecutionRequest<number> | undefined,
+        },
+      },
+    );
 
-    rerender({ mark: before, callback });
+    rerender({ request: createExecutionRequest(1) });
 
     expect(callback).toHaveBeenCalledTimes(1);
   });

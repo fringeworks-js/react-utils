@@ -8,7 +8,6 @@ export * from './useControllableState';
 export * from './useExecutionAt';
 export * from './useExecutionEffect';
 export * from './useExecutionLayoutEffect';
-export * from './useExecutionMark';
 export * from './useIsHydrated';
 export * from './useIsMounted';
 export * from './useLatestRef';

@@ -1,3 +1,9 @@
+import type { EqualityFunction } from '@fringeworks/types';
+
+// 2つの値が等しいかを判定する関数の型（`usePreviousValue` の `isEqual`）。
+// 利用者が `@fringeworks/types` を入れずに使えるよう、ここから export する
+export type { EqualityFunction } from '@fringeworks/types';
+
 export type UsePreviousValueOptions<T = unknown> = {
   /**
    * 値が一度も変わっていない間に返す値
@@ -12,5 +18,5 @@ export type UsePreviousValueOptions<T = unknown> = {
    * @param newValue 現在の値
    * @returns 同じ値とみなす場合はtrue
    */
-  isEqual?: (oldValue: T, newValue: T) => boolean;
+  isEqual?: EqualityFunction<T>;
 };

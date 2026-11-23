@@ -41,7 +41,6 @@ import useLatestRef from '@fringeworks/react-utils/hooks/useLatestRef';
 | `useExecutionAt()`                              | Execution Request プロパティに渡す値と、実行のきっかけになる関数を返す   |
 | `useExecutionEffect(request, callback)`         | Execution Request プロパティで要求されたときに、処理を実行する           |
 | `useExecutionLayoutEffect(request, callback)`   | `useExecutionEffect` の、画面に表示する前に実行する版                    |
-| `useExecutionMark()`                            | payload の無い Execution Request と、要求する関数を返す                  |
 | `useIsHydrated()`                               | ハイドレーションが終わっているかを返す                                   |
 | `useIsMounted()`                                | マウントされているかどうかを判定する関数を返す                           |
 | `useLatestRef(value)`                           | 最新の値を保持する参照を返す                                             |
@@ -52,47 +51,57 @@ import useLatestRef from '@fringeworks/react-utils/hooks/useLatestRef';
 
 ### 関数
 
-| 関数                                                  | 説明                                                               |
-| ----------------------------------------------------- | ------------------------------------------------------------------ |
-| `applyDefaultProps(props, ...defaults)`               | props の `undefined` / `null` のプロパティにデフォルト値を反映する |
-| `ensureComponent(component)`                          | 組み込みタグ（`'div'` など）をコンポーネントに変換する             |
-| `extendElement(element, overrideProps?, ...children)` | `className` と `style` をマージしてエレメントを複製する            |
-| `forEachContent(children, callback)`                  | Fragment を透過し、エレメント・文字列・数値を順に処理する          |
-| `forEachElement(children, callback)`                  | Fragment を透過し、エレメントを順に処理する                        |
-| `getComponentName(Component)`                         | HOC の `displayName` などに使う、コンポーネントの名前を返す        |
-| `markAt()`                                            | 呼び出すたびに増加する値を返す                                     |
-| `setRefCurrent(value, ...refs)`                       | 複数の ref に値を設定し、クリーンアップ関数を返す                  |
-| `transformContent(children, callback)`                | Fragment を透過し、エレメント・文字列・数値を変換した配列を返す    |
-| `transformElement(children, callback)`                | Fragment を透過し、エレメントを変換した配列を返す                  |
+| 関数                                                  | 説明                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| `applyDefaultProps(props, ...defaults)`               | props の `undefined` / `null` のプロパティにデフォルト値を反映する       |
+| `createExecutionRequest(payload?)`                    | hook の外（ストア、設定で動くランタイムなど）で Execution Request を作る |
+| `ensureComponent(component)`                          | 組み込みタグ（`'div'` など）をコンポーネントに変換する                   |
+| `extendElement(element, overrideProps?, ...children)` | `className` と `style` をマージしてエレメントを複製する                  |
+| `forEachContent(children, callback)`                  | Fragment を透過し、エレメント・文字列・数値を順に処理する                |
+| `forEachElement(children, callback)`                  | Fragment を透過し、エレメントを順に処理する                              |
+| `getComponentName(Component)`                         | HOC の `displayName` などに使う、コンポーネントの名前を返す              |
+| `setRefCurrent(value, ...refs)`                       | 複数の ref に値を設定し、クリーンアップ関数を返す                        |
+| `transformContent(children, callback)`                | Fragment を透過し、エレメント・文字列・数値を変換した配列を返す          |
+| `transformElement(children, callback)`                | Fragment を透過し、エレメントを変換した配列を返す                        |
 
 ### `useAnimatedValue`
 
 ```ts
-useAnimatedValue(value: number, options?: UseAnimatedValueOptions<number>): number
-useAnimatedValue<T>(value: T, options: UseAnimatedValueOptions<T>): T // interpolate が必須
+useAnimatedValue<T, R = T>(value: T, options?: UseAnimatedValueOptions<T, R>): R
 ```
 
 `value` が変わったときに、表示している値から新しい値へアニメーションし、途中の値を返します。アニメーションの途中で値が変わった場合は、その時点の値から新しい値へ向かいます。再生には [`@fringeworks/web-utils`](https://www.npmjs.com/package/@fringeworks/web-utils) の `playInterpolator`（`requestAnimationFrame`）を使います。
 
-途中の値をステートに入れるので、アニメーションしている間はフレームごとに再レンダリングします。途中の値は DOM に直接書き、再レンダリングを避けたいときは、[`useAnimationEffect`](#useanimationeffect) を使います。
+途中の値をステートに入れるので、アニメーションしている間は、値が変わるたびに再レンダリングします。途中の値は DOM に直接書き、再レンダリングを避けたいときは、[`useAnimationEffect`](#useanimationeffect) を使います。
 
 - 初回は `value` をそのまま返します。`initialValue` を指定すると、マウントしたときに `initialValue` から `value` へアニメーションします（表示したときのカウントアップなど）
-- 数値は線形に補間します。数値以外の値や、補間の仕方を変えたいときは、2つの値から interpolator を作る関数を `interpolate` に渡します。d3-interpolate の `interpolate`・`interpolateRgb` などや、[`@fringeworks/interpolate`](https://www.npmjs.com/package/@fringeworks/interpolate) の関数を使えます
-- 返す値の型は `value` と同じです。途中で値が変わったときに、表示している値から次のアニメーションを始めるためです。書式化した文字列を表示するときは、返された値を表示するときに書式化してください
-- `interpolate`・`duration`・`ease` は、アニメーションを始めるときの値を使います。変えても再生し直しません
-- 比較が毎回 `false` になる値（レンダリング中に作るオブジェクトや配列など）を渡すと、再レンダリングが止まらなくなります。参照が安定した値を渡すか、`isEqual` を指定してください
-- SSR では `value`（`initialValue` を指定した場合は `initialValue`）を返します
+- 数値と日付は、`interpolate` を省略でき、線形に補間します（日付は時刻の数値で補間します）。それ以外の値や、補間の仕方を変えたいときは、2つの値から interpolator を作る関数を `interpolate` に渡します。d3-interpolate の `interpolate`・`interpolateRgb` などや、[`@fringeworks/interpolate`](https://www.npmjs.com/package/@fringeworks/interpolate) の関数を使えます
+- `formatter` を指定すると、アニメーションしている値を `formatter` で変えた値（表示する文字列など）を返します。アニメーションは元の値のまま行うので、途中で値が変わっても、その時点の値から続けられます。変えた値が前と同じ（`Object.is`）なら、再レンダリングを省きます（整数で表示するカウントアップなら、表示が変わるフレームでだけ再レンダリングします）
+- `interpolate`・`duration`・`ease` は、アニメーションを始めるときの値を使います。変えても再生し直しません。`formatter` は、次のフレームから新しいものを使います
+- 日付は、時刻が同じなら同じ値とみなします。それ以外は `Object.is` で比べるので、比較が毎回 `false` になる値（レンダリング中に作るオブジェクトや配列など）を渡すと、再レンダリングが止まらなくなります。参照が安定した値を渡すか、`isEqual` を指定してください
+- SSR では `value`（`initialValue` を指定した場合は `initialValue`）を `formatter` で変えた値を返します
 
 ```tsx
 import { stepInterpolator } from '@fringeworks/interpolate';
 import { interpolateRgb } from 'd3-interpolate';
 
-const count = useAnimatedValue(total, { duration: 800 });
-<span>{Math.round(count).toLocaleString()}</span>;
+const price = useAnimatedValue(total, {
+  duration: 800,
+  formatter: new Intl.NumberFormat('ja-JP', {
+    style: 'currency',
+    currency: 'JPY',
+  }),
+});
+<span>{price}</span>; // '￥6,600' など
+
+const day = useAnimatedValue(deadline, {
+  formatter: new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium' }),
+});
 
 // 5段階で飛び飛びに切り替える
 const stepped = useAnimatedValue(total, {
   interpolate: (a, b) => stepInterpolator((t) => a + (b - a) * t, 5),
+  formatter: (value) => Math.round(value).toLocaleString(),
 });
 
 const color = useAnimatedValue(isError ? 'red' : 'green', {
@@ -100,27 +109,23 @@ const color = useAnimatedValue(isError ? 'red' : 'green', {
 });
 ```
 
-| オプション      | 型                                      | 説明                                                                                                             |
-| --------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `interpolate?`  | `(a: T, b: T) => (t: number) => T`      | 表示している値 `a` と新しい値 `b` から interpolator を作る関数。数値以外の値では必須。数値のデフォルトは線形補間 |
-| `duration?`     | `number`                                | アニメーションの時間（ミリ秒）。デフォルトは `250`                                                               |
-| `ease?`         | `(t: number) => number`                 | 経過時間の割合に適用するイージング関数。デフォルトは線形                                                         |
-| `initialValue?` | `T`                                     | マウントしたときに表示する値。指定すると、この値から `value` へアニメーションする                                |
-| `isEqual?`      | `(oldValue: T, newValue: T) => boolean` | 同じ値とみなす場合に `true` を返す比較関数。未指定の場合は `Object.is`                                           |
+| オプション      | 型                                | 説明                                                                                                                                                                          |
+| --------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `interpolate?`  | `(a: T, b: T) => Interpolator<T>` | 表示している値 `a` と新しい値 `b` から interpolator を作る関数。数値と日付以外の値では必須。数値と日付のデフォルトは線形補間                                                  |
+| `formatter?`    | `Formatter<T, R>`                 | アニメーションしている値を、返す値に変える関数。`Intl.NumberFormat`・`Intl.DateTimeFormat` などの `format` メソッドを持つオブジェクトも渡せる。未指定の場合は値をそのまま返す |
+| `duration?`     | `number`                          | アニメーションの時間（ミリ秒）。デフォルトは `250`                                                                                                                            |
+| `ease?`         | `EasingFunction`                  | 経過時間の割合に適用するイージング関数。デフォルトは線形                                                                                                                      |
+| `initialValue?` | `T`                               | マウントしたときに表示する値。指定すると、この値から `value` へアニメーションする                                                                                             |
+| `isEqual?`      | `EqualityFunction<T>`             | 同じ値とみなす場合に `true` を返す比較関数。未指定の場合は、日付は時刻で、それ以外は `Object.is` で比べる                                                                     |
 
 ### `useAnimationEffect`
 
 ```ts
-useAnimationEffect(
-  value: number,
-  callback: (value: number) => void,
-  options?: UseAnimationEffectOptions<number>,
-): number
-useAnimationEffect<T>(
+useAnimationEffect<T, R = T>(
   value: T,
-  callback: (value: T) => void,
-  options: UseAnimationEffectOptions<T>, // interpolate が必須
-): T
+  callback: (value: R) => void,
+  options?: UseAnimationEffectOptions<T, R>,
+): R
 ```
 
 `value` が変わったときに、前の値から新しい値へアニメーションし、途中の値をフレームごとに `callback` に渡します。途中の値ではレンダリングしないので、DOM に直接書くなど、React を通さずに表示を変えるときに使います。
@@ -128,8 +133,9 @@ useAnimationEffect<T>(
 戻り値は、最後まで再生し終えた値です。アニメーションしている間は前の値のままで、最後まで再生したときにだけ新しい値に変わり、再レンダリングします。
 
 - 初回は `value` を返します。`initialValue` を指定すると、マウントしたときに `initialValue` から `value` へアニメーションし、終わるまで `initialValue` を返します
-- アニメーションの途中で値が変わった場合は、その時点の途中の値から新しい値へ向かいます。戻り値は、最後に再生し終えた値のままです
+- アニメーションの途中で値が変わった場合は、その時点の途中の値から新しい値へ向かいます。戻り値は、最後に再生し終えた値のままです。ちょうどその時点の途中の値に変わった場合は、再生せずに戻り値をその値にします
 - 戻り値は、interpolator が `t` = 1 で返した値です（ふつうは `value` と同じです）
+- `formatter` を指定すると、`callback` に渡す値と戻り値を、`formatter` で変えた値にします。変えた値が前と同じ（`Object.is`）なら、`callback` を呼びません
 - `callback` は、呼ぶときの最新のものを使います
 - オプションと、補間・比較・SSR の扱いは `useAnimatedValue` と同じです
 
@@ -138,13 +144,13 @@ function Counter({ value }: { value: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const settled = useAnimationEffect(
     value,
-    (v) => {
-      ref.current!.firstChild!.nodeValue = Math.round(v).toLocaleString();
+    (text) => {
+      ref.current!.firstChild!.nodeValue = text;
     },
-    { duration: 800 },
+    { duration: 800, formatter: new Intl.NumberFormat('ja-JP') },
   );
 
-  return <span ref={ref}>{Math.round(settled).toLocaleString()}</span>;
+  return <span ref={ref}>{settled}</span>;
 }
 ```
 
@@ -296,81 +302,87 @@ useExecutionAt<P = void>(): UseExecutionAtResult<P>
 
 命令的な API を持つ部品をラップしたコンポーネントで、プロパティを通じてそのメソッドを実行するための hook です。Execution Request プロパティ（`undoAt` のように `At` で終わるプロパティ）に渡す値と、実行のきっかけになる関数を返します。
 
-- `request.at` は初期状態では `0` で、`execute` を呼ぶたびに増加します。受け取る側は `useExecutionEffect` / `useExecutionLayoutEffect` で処理を実行します。payload が要らない場合は `useExecutionMark` を使います。
+- `request` は初期状態では `undefined`（まだ要求していない）で、`execute` を呼ぶたびに新しい要求（`{ at, payload }`）になります。受け取る側は `useExecutionEffect` / `useExecutionLayoutEffect` で処理を実行します。
+- payload の要らない操作（`focus()` など）は、`P` を省略します（`useExecutionAt()`）。
+- `P` が `undefined` を含まなければ、`execute` の payload は必須です。省略できるようにする場合は、`P` に `undefined` を含めます（`useExecutionAt<number | undefined>()`）。
 - `execute` の参照は常に同じです。
+- 次のレンダリングまでに `execute` を複数回呼んだ場合は、最後の要求だけが渡ります。別々のイベントで出した要求は、どれも実行されます。1つのハンドラーの中で続けて出す操作を、回数・順序どおりに実行したい場合は、ref（`useImperativeHandle`）を使うか、1つの要求の payload にまとめます。
 
 ```tsx
 const [undoAt, undo] = useExecutionAt<string>();
+const [focusAt, focus] = useExecutionAt();
 
 <button onClick={() => undo('no-123')}>Undo</button>
-<WrappedImperativeComponent undoAt={undoAt} />
+<button onClick={focus}>Focus</button>
+<WrappedImperativeComponent undoAt={undoAt} focusAt={focusAt} />
 ```
 
 ### `useExecutionEffect`
 
 ```ts
-useExecutionEffect<P = void>(
-  request: ExecutionRequest<P> | ExecutionMark | undefined,
-  callback: (payload: P | undefined) => void,
+useExecutionEffect<P>(
+  request: ExecutionRequest<P> | undefined,
+  callback: (payload: P) => void,
+): void
+useExecutionEffect(
+  request: AnyExecutionRequest | undefined,
+  callback: () => void,
 ): void
 ```
 
-`useExecutionAt`・`useExecutionMark` と対になる、受け取る側の hook です。Execution Request プロパティで要求されたときに、要求の `payload` を渡して `callback` を実行します。処理は画面に表示した後（`useEffect`）に実行します。
+`useExecutionAt`・`createExecutionRequest` と対になる、受け取る側の hook です。Execution Request プロパティで要求されたときに、`callback` を実行します。処理は画面に表示した後（`useEffect`）に実行します。
 
+- payload を使う操作は `ExecutionRequest<P>` を受け取り、`callback` に payload を渡します。payload を使わない操作は `AnyExecutionRequest`（payload の型を問わない要求、または自分で作る `ExecutionMark`）を受け取ります。
 - 印（`request.at`、または `ExecutionMark` の値）が変わったときだけ実行します。`payload` は比べません。
-- マウントしたときに渡されていた要求は実行しません（マウントしたときの印を基準にします）。
+- マウントしたときは、まだどの部品も実行していない要求（`useExecutionAt`・`createExecutionRequest` で作ったもの）を実行します。部品を描くのと同時に要求した操作（編集を始めて入力欄にフォーカスする、など）も実行されます。
+- マウントしたときに、ほかの部品が実行済みの要求や、`ExecutionMark` は実行しません。`key` を変えて作り直した部品や、隠した後にまた表示した部品が、古い要求を実行し直すことはありません。
 - 印が `0`（まだ要求していない）の場合は実行しません。
-- `ExecutionMark` を受け取った場合、`callback` の `payload` は `undefined` です。印は `markAt()` で作ったものでなくてもかまいません（要求のたびに異なる値であればよい）。
-- 次のレンダリングまでに複数回要求した場合は、最後の要求だけを実行します。
+- 次のレンダリングまでに複数回要求した場合は、最後の要求だけを実行します。1つのイベントの中で要求した別々の操作は、要求した順ではなく、受け取る部品の hook の順に実行します。
+- 同じ要求をマウントしている複数の部品に渡すと、それぞれが実行します。同じ要求を受け取る部品が同時に複数マウントされた場合は、先の1つだけが実行します。
 - `callback` は最新のものを呼びます。`callback` の参照が変わっても実行しません。
 - `request` が `undefined` の場合は、要求なしとして扱います。省略できるプロパティをそのまま渡せます。
 
-```tsx
-type Props = { undoAt?: ExecutionRequest<string> };
+操作の効果は、部品や包んだインスタンスを作り直すと残りません。作り直した後にも残したいもの（スクロールの位置、絞り込みなど）は、値のプロパティで渡します。インスタンスの初期化は、インスタンスを作るエフェクトの中で、プロパティで受け取った値から行います。
 
-function WrappedImperativeComponent({ undoAt }: Props) {
+グループが中の部品に要求を渡すときは、要求のオブジェクトをそのまま渡し（写したり `at` だけを取り出したりしない）、渡す先は添字ではなく変わらないキー（payload に名前や id を入れる）で選びます。添字で選ぶと、並びが変わった後に、その位置に来た部品が古い要求を受け取って実行します。
+
+```tsx
+type Props = {
+  undoAt?: ExecutionRequest<string>;
+  focusAt?: AnyExecutionRequest;
+};
+
+function WrappedImperativeComponent({ undoAt, focusAt }: Props) {
   const instance = useConstant(() => createImperativeComponent());
   useExecutionEffect(undoAt, (payload) => {
     instance.undo(payload);
+  });
+  useExecutionEffect(focusAt, () => {
+    instance.focus();
   });
   // ...
 }
 ```
 
-| 引数       | 型                                  | 説明                                        |
-| ---------- | ----------------------------------- | ------------------------------------------- |
-| `request`  | `ExecutionRequest<P> \| undefined`  | 受け取った Execution Request プロパティの値 |
-| `callback` | `(payload: P \| undefined) => void` | 要求されたときに実行する処理                |
+| 引数       | 型                                                                      | 説明                                                                                         |
+| ---------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `request`  | `ExecutionRequest<P> \| undefined` / `AnyExecutionRequest \| undefined` | 受け取った Execution Request プロパティの値                                                  |
+| `callback` | `(payload: P) => void` / `() => void`                                   | 要求されたときに実行する処理。`request` が `ExecutionRequest<P>` の場合は payload を受け取る |
 
 ### `useExecutionLayoutEffect`
 
 ```ts
-useExecutionLayoutEffect<P = void>(
-  request: ExecutionRequest<P> | ExecutionMark | undefined,
-  callback: (payload: P | undefined) => void,
+useExecutionLayoutEffect<P>(
+  request: ExecutionRequest<P> | undefined,
+  callback: (payload: P) => void,
+): void
+useExecutionLayoutEffect(
+  request: AnyExecutionRequest | undefined,
+  callback: () => void,
 ): void
 ```
 
 `useExecutionEffect` の、処理を画面に表示する前（`useLayoutEffect`）に実行する版です。スクロールの位置を合わせる、計測し直すなど、結果を画面に表示する前に反映したい処理に使います。要求の扱いと引数は `useExecutionEffect` と同じです。
-
-### `useExecutionMark`
-
-```ts
-useExecutionMark(): UseExecutionMarkResult
-```
-
-`useExecutionAt` の payload を持たない版です。payload の無い Execution Request（`ExecutionMark`。実体は数値）と、要求する関数を返します。命令的な部品の `focus()`・`reset()` のような、引数の要らないメソッドをプロパティから実行する場合に使います。
-
-- 値は初期状態では `0`（まだ要求していない）で、`execute` を呼ぶたびに `markAt()` で作った新しい値になります。
-- `execute` の参照は常に同じです。
-- この hook を使わずに、`ExecutionMark` を自分で作ってもかまいません（ストアや設定に置いた値など）。その場合は、**要求のたびに前回と異なる値にしてください**。同じ値を続けて渡すと、2回目は要求とみなしません。`markAt()` を使うと、呼ぶたびに異なる値になります。
-
-```tsx
-const [focusAt, focus] = useExecutionMark();
-
-<button onClick={focus}>Focus</button>
-<WrappedImperativeComponent focusAt={focusAt} />
-```
 
 ### `useIsHydrated`
 
@@ -426,10 +438,10 @@ usePreviousValue<T = unknown>(
 
 値が変わったときは、レンダリング中のステート更新で前回値を更新します（余分なコミットやエフェクトの実行は起きません）。そのため、比較が毎回 `false` になる値（レンダリング中に作るオブジェクトや配列など）を渡すと、再レンダリングが止まらなくなります。参照が安定した値を渡すか、`isEqual` を指定してください。
 
-| オプション      | 型                                      | 説明                                                                   |
-| --------------- | --------------------------------------- | ---------------------------------------------------------------------- |
-| `initialValue?` | `T`                                     | 値が一度も変わっていない間に返す値                                     |
-| `isEqual?`      | `(oldValue: T, newValue: T) => boolean` | 同じ値とみなす場合に `true` を返す比較関数。未指定の場合は `Object.is` |
+| オプション      | 型                    | 説明                                                                   |
+| --------------- | --------------------- | ---------------------------------------------------------------------- |
+| `initialValue?` | `T`                   | 値が一度も変わっていない間に返す値                                     |
+| `isEqual?`      | `EqualityFunction<T>` | 同じ値とみなす場合に `true` を返す比較関数。未指定の場合は `Object.is` |
 
 ### `useRerender`
 
@@ -500,6 +512,27 @@ const { size, color } = applyDefaultProps(
 - `defaults` のキーは文字列のものだけを反映します（symbol のキーは無視します）。
 - `props` の型がユニオン型の場合、`defaults` に書けるのはすべての型に共通するキーだけです。
 
+### `createExecutionRequest`
+
+```ts
+createExecutionRequest<P>(payload: P): ExecutionRequest<P>
+createExecutionRequest<P = void>(...args: ExecutionArgs<P>): ExecutionRequest<P>
+```
+
+Execution Request を作ります。ストア（Redux など）や設定で動くランタイムなど、hook の外で要求を作る場合に使います。`useExecutionAt` の `execute` と同じく、まだ実行されていない要求として作るので、受け取る部品が後からマウントされた場合も、マウントしたときに実行されます。
+
+- イベントのハンドラーやストアの action の中で作ります。レンダリングの途中で作ると、描くたびに新しい要求になります。
+- 作った要求は、そのまま渡します。写した要求や `at` だけを渡した場合も、マウントしている部品は実行しますが、マウントしたときには実行しません。
+- 不要になった要求は `undefined` に戻します。ストアは部品より長く残るので、まだ実行されていない要求が、後から描かれた部品で実行されることがあります。
+- 要求を取り消すときも、`undefined` に戻します。
+- `P` が `undefined` を含まなければ、payload は必須です。
+
+```ts
+// ストアの action
+set({ focusAt: createExecutionRequest() });
+set({ scrollToRowAt: createExecutionRequest(50) });
+```
+
 ### `ensureComponent`
 
 ```ts
@@ -567,14 +600,6 @@ HOC の `displayName` などに使う、コンポーネントの名前を返し�
 - `displayName` を関数名より優先します。
 - どちらも無い（空文字の）場合は `Unknown` を返します。
 
-### `markAt`
-
-```ts
-markAt(): ExecutionMark
-```
-
-呼び出すたびに増加する値を返します。値は `1` から始まり、重複しません。`useExecutionAt` の `request.at` と、`useExecutionMark` の値に使っています。
-
 ### `setRefCurrent`
 
 ```ts
@@ -613,24 +638,31 @@ const items = transformElement(children, (element, index) => (
 
 ### 型
 
-| 型                                  | 説明                                                                                                                                         |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AppliedProps<P, Ds>`               | `applyDefaultProps` の戻り値の型                                                                                                             |
-| `ChangeDependencies`                | `xxxOn` のプロパティに渡す依存の値（1段目のプロパティを `Object.is` で比べる）                                                               |
-| `ControllableStateSetter<T, A>`     | `useControllableState` が返す、値を変える関数                                                                                                |
-| `CSSPropertiesWithVars`             | CSS 変数（`--name`）を書ける `CSSProperties`                                                                                                 |
-| `ExecutionFunction<P>`              | `useExecutionAt` が返す、実行のきっかけになる関数                                                                                            |
-| `ExecutionRequest<P>`               | `useExecutionAt` が返す、Execution Request プロパティに渡す値（`at`・`payload`）                                                             |
-| `ExtendableProps`                   | `extendElement` に渡せるエレメントの props（`className`・`style`）                                                                           |
-| `LatestRef<T>`                      | `useLatestRef` が返す参照                                                                                                                    |
-| `ExecutionMark`                     | 実行の印。payload の無い Execution Request で、`markAt` の戻り値と `ExecutionRequest` の `at` の型（実体は数値。要求のたびに異なる値にする） |
-| `SkippedDefaults`                   | `applyDefaultProps` でスキップされる値（`null`・`undefined`・`false`）                                                                       |
-| `UseAnimatedValueOptions<T>`        | `useAnimatedValue` のオプション                                                                                                              |
-| `UseAnimationEffectOptions<T>`      | `useAnimationEffect` のオプション                                                                                                            |
-| `UseControllableStateOptions<T, A>` | `useControllableState` のオプション                                                                                                          |
-| `UseExecutionAtResult<P>`           | `useExecutionAt` の戻り値の型                                                                                                                |
-| `UseExecutionMarkResult`            | `useExecutionMark` の戻り値の型                                                                                                              |
-| `UsePreviousValueOptions<T>`        | `usePreviousValue` のオプション                                                                                                              |
+| 型                                  | 説明                                                                                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AnyExecutionRequest`               | payload を使わない操作が受け取る Execution Request。payload の型を問わない要求、または `ExecutionMark`                                                 |
+| `AppliedProps<P, Ds>`               | `applyDefaultProps` の戻り値の型                                                                                                                       |
+| `ChangeDependencies`                | `xxxOn` のプロパティに渡す依存の値（1段目のプロパティを `Object.is` で比べる）                                                                         |
+| `ControllableStateSetter<T, A>`     | `useControllableState` が返す、値を変える関数                                                                                                          |
+| `CSSPropertiesWithVars`             | CSS 変数（`--name`）を書ける `CSSProperties`                                                                                                           |
+| `EasingFunction`                    | `useAnimatedValue`・`useAnimationEffect` の `ease` の型 `(t: number) => number`（`@fringeworks/types` の型）                                           |
+| `EqualityFunction<VALUE>`           | `useAnimatedValue`・`useAnimationEffect`・`usePreviousValue` の `isEqual` の型 `(a, b) => boolean`（`@fringeworks/types` の型）                        |
+| `ExecutionArgs<P>`                  | Execution Request を作る関数の引数（`P` が `undefined` を含まなければ payload は必須）                                                                 |
+| `ExecutionFunction<P>`              | `useExecutionAt` が返す、実行のきっかけになる関数                                                                                                      |
+| `ExecutionRequest<P>`               | `useExecutionAt`・`createExecutionRequest` が作る Execution Request（`at`・`payload`）                                                                 |
+| `ExecutionMark`                     | payload の要らない操作に、自分で作って渡す実行の印（実体は数値。要求のたびに異なる値にする。`0` はまだ要求していない。マウントしたときには実行しない） |
+| `ExtendableProps`                   | `extendElement` に渡せるエレメントの props（`className`・`style`）                                                                                     |
+| `FormatFunction<VALUE, RESULT>`     | 値を文字列などにする関数（`@fringeworks/types` の型）                                                                                                  |
+| `FormatObject<VALUE, RESULT>`       | 値を文字列などにする `format` メソッドを持つオブジェクト（`@fringeworks/types` の型）                                                                  |
+| `Formatter<VALUE, RESULT>`          | `useAnimatedValue`・`useAnimationEffect` の `formatter` に渡す関数、または `format` メソッドを持つオブジェクト（`@fringeworks/types` の型）            |
+| `Interpolator<VALUE>`               | `useAnimatedValue`・`useAnimationEffect` の `interpolate` が返す関数の型 `(t: number) => VALUE`（`@fringeworks/types` の型）                           |
+| `LatestRef<T>`                      | `useLatestRef` が返す参照                                                                                                                              |
+| `SkippedDefaults`                   | `applyDefaultProps` でスキップされる値（`null`・`undefined`・`false`）                                                                                 |
+| `UseAnimatedValueOptions<T, R>`     | `useAnimatedValue` のオプション                                                                                                                        |
+| `UseAnimationEffectOptions<T, R>`   | `useAnimationEffect` のオプション                                                                                                                      |
+| `UseControllableStateOptions<T, A>` | `useControllableState` のオプション                                                                                                                    |
+| `UseExecutionAtResult<P>`           | `useExecutionAt` の戻り値の型                                                                                                                          |
+| `UsePreviousValueOptions<T>`        | `usePreviousValue` のオプション                                                                                                                        |
 
 ## ライセンス
 
