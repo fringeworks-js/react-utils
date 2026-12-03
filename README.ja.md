@@ -76,8 +76,11 @@ useAnimatedValue<T, R = T>(value: T, options?: UseAnimatedValueOptions<T, R>): R
 
 - 初回は `value` をそのまま返します。`initialValue` を指定すると、マウントしたときに `initialValue` から `value` へアニメーションします（表示したときのカウントアップなど）
 - 数値と日付は、`interpolate` を省略でき、線形に補間します（日付は時刻の数値で補間します）。それ以外の値や、補間の仕方を変えたいときは、2つの値から interpolator を作る関数を `interpolate` に渡します。d3-interpolate の `interpolate`・`interpolateRgb` などや、[`@fringeworks/interpolate`](https://www.npmjs.com/package/@fringeworks/interpolate) の関数を使えます
+- 省略したときの補間は、`t` = 1 でちょうど新しい値になります。どちらかの値が有限の数でない（`NaN`・`Infinity`・無効な日付）ときは補間せず、最初のフレームで新しい値にします。`interpolate` に渡した関数では、有限の数でない値の扱いや終わりの値は、その関数に任せます。終わりの値を新しい値そのものにしたいときは、`(a, b) => { const interpolator = interpolateRgb(a, b); return (t) => (t >= 1 ? b : interpolator(t)); }` のように包みます（`t` はイージングをかけた後の値なので、`ease` は `t` = 1 で 1 を返すものにします）
 - `formatter` を指定すると、アニメーションしている値を `formatter` で変えた値（表示する文字列など）を返します。アニメーションは元の値のまま行うので、途中で値が変わっても、その時点の値から続けられます。変えた値が前と同じ（`Object.is`）なら、再レンダリングを省きます（整数で表示するカウントアップなら、表示が変わるフレームでだけ再レンダリングします）
-- `interpolate`・`duration`・`ease` は、アニメーションを始めるときの値を使います。変えても再生し直しません。`formatter` は、次のフレームから新しいものを使います
+- `interpolate`・`duration`・`ease` は、アニメーションを始めるときの値を使います。変えても再生し直しません。`formatter` を変えると、アニメーションしている間は次のフレームから、していないときは描画の後に今の値を変え直して、新しいものを使います
+- `disabled` を `true` にすると、アニメーションせず、値が変わった描画でそのまま新しい値を返します（`duration` に `0` を渡す場合は、次のフレームで新しい値になります）。アニメーションしている間に `true` にすると、止めて新しい値にします。`false` に戻すと、次に値が変わったときから、その時点の値を起点にアニメーションします
+- OS の「視差効果を減らす」などの設定（`prefers-reduced-motion`）は見ません。設定に合わせるときは、`disabled` に `true` を渡すか、`duration` に `0` を渡します（例: `duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 800`）
 - 日付は、時刻が同じなら同じ値とみなします。それ以外は `Object.is` で比べるので、比較が毎回 `false` になる値（レンダリング中に作るオブジェクトや配列など）を渡すと、再レンダリングが止まらなくなります。参照が安定した値を渡すか、`isEqual` を指定してください
 - SSR では `value`（`initialValue` を指定した場合は `initialValue`）を `formatter` で変えた値を返します
 
@@ -115,8 +118,9 @@ const color = useAnimatedValue(isError ? 'red' : 'green', {
 | `formatter?`    | `Formatter<T, R>`                 | アニメーションしている値を、返す値に変える関数。`Intl.NumberFormat`・`Intl.DateTimeFormat` などの `format` メソッドを持つオブジェクトも渡せる。未指定の場合は値をそのまま返す |
 | `duration?`     | `number`                          | アニメーションの時間（ミリ秒）。デフォルトは `250`                                                                                                                            |
 | `ease?`         | `EasingFunction`                  | 経過時間の割合に適用するイージング関数。デフォルトは線形                                                                                                                      |
-| `initialValue?` | `T`                               | マウントしたときに表示する値。指定すると、この値から `value` へアニメーションする                                                                                             |
+| `initialValue?` | `T`                               | マウントしたときに表示する値。指定すると、この値から `value` へアニメーションする（`disabled` のときは使わない）                                                              |
 | `isEqual?`      | `EqualityFunction<T>`             | 同じ値とみなす場合に `true` を返す比較関数。未指定の場合は、日付は時刻で、それ以外は `Object.is` で比べる                                                                     |
+| `disabled?`     | `boolean`                         | `true` にするとアニメーションせず、値が変わった描画でそのまま新しい値を返す。デフォルトは `false`                                                                             |
 
 ### `useAnimationEffect`
 

@@ -17,7 +17,8 @@ import type { Formatter, UseAnimationEffectOptions } from './types';
  * ちょうどその時点の途中の値に変わった場合は、再生せずに戻り値をその値にする。
  * `formatter` を指定すると、コールバックに渡す値と戻り値を `formatter` で変えた値にし、前と同じならコールバックを呼ばない。
  * 再生には web-utils の `playInterpolator`（requestAnimationFrame）を使う。
- * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない（`formatter` は次のフレームから新しいものを使う）。
+ * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない（`formatter` は、再生している間は次のフレームから、再生していないときは描画の後に今の値を変え直して、新しいものを使う）。
+ * `disabled` を `true` にすると再生せず、値が変わった描画でそのまま新しい値を返す（再生している間に `true` にすると、止めて新しい値にする）。
  * 比較が毎回falseになる値（レンダリング中に作るオブジェクトや配列など）を渡すと
  * 再レンダリングが止まらなくなるため、参照が安定した値を渡すか、`isEqual`を指定すること。
  *
@@ -72,9 +73,14 @@ function useAnimationEffect<T, R>(
   callback: (value: R) => void,
   options: UseAnimationEffectOptions<T, R> = {},
 ): R {
+  const { formatter } = options;
+  const disabled = options.disabled ?? false;
   const isEqual = options.isEqual ?? _isSameValue;
+  // 無効のときは initialValue から再生しない
   const startValue =
-    options.initialValue !== undefined ? options.initialValue : value;
+    !disabled && options.initialValue !== undefined
+      ? options.initialValue
+      : value;
   const [target, setTarget] = useState(value);
   const [settledValue, setSettledValue] = useState(() =>
     _formatValue(options.formatter, startValue),
@@ -83,6 +89,8 @@ function useAnimationEffect<T, R>(
   const currentRef = useRef(startValue);
   // 最後に表示した値（formatter で変えた値）。同じ値でコールバックを呼ばないために使う
   const outputRef = useRef(settledValue);
+  // 再生しているか（エフェクトの中でだけ書き換える）
+  const playingRef = useRef(false);
   const callbackRef = useLatestRef(callback);
   const optionsRef = useLatestRef(options);
 
@@ -110,9 +118,17 @@ function useAnimationEffect<T, R>(
       }
     };
     const settle = () => {
+      playingRef.current = false;
       const output = outputRef.current;
       setSettledValue((prev) => (Object.is(prev, output) ? prev : output));
     };
+    // 無効のときは再生せず（再生していたら止めて）、新しい値にする。
+    // 有効に戻したときは、今の値が目標の値になっているので、次に値が変わったときから再生する
+    if (disabled) {
+      show(target);
+      settle();
+      return;
+    }
     const from = currentRef.current;
     // 今の値が目標の値なら再生しない（マウントしたとき（initialValue が無い場合）や、
     // 再生の途中で、ちょうどその時点の値に変わったとき）。
@@ -122,14 +138,37 @@ function useAnimationEffect<T, R>(
       settle();
       return;
     }
-    return playInterpolator(interpolate(from, target), show, {
+    playingRef.current = true;
+    const stop = playInterpolator(interpolate(from, target), show, {
       duration,
       ease,
       onFinish: settle,
     });
-  }, [target, callbackRef, optionsRef]);
+    return () => {
+      playingRef.current = false;
+      stop();
+    };
+  }, [target, disabled, callbackRef, optionsRef]);
 
-  return settledValue;
+  // 再生していないときに formatter が変わったら、今の値を新しい formatter で変え直す
+  // （再生している間は、フレームごとに最新の formatter を使う）。
+  // formatter はレンダリングのたびに作られることも多いので、変えた値が前と同じなら何もしない。
+  // 再生を始めたかを見るため、再生のエフェクトの後に置く
+  useEffect(() => {
+    if (playingRef.current) {
+      return;
+    }
+    const output = _formatValue(formatter, currentRef.current);
+    if (Object.is(output, outputRef.current)) {
+      return;
+    }
+    outputRef.current = output;
+    callbackRef.current(output);
+    setSettledValue(() => output);
+  }, [formatter, callbackRef]);
+
+  // 無効のときは、値が変わった描画でそのまま新しい値を返す（エフェクトを待たない）
+  return disabled ? _formatValue(formatter, value) : settledValue;
 }
 
 export default useAnimationEffect;

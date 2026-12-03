@@ -14,7 +14,8 @@ import type { UseAnimatedValueOptions } from './types';
  * `formatter` を指定すると、変えた値（表示する文字列など）を返し、前と同じなら再レンダリングを省く。
  * 途中の値でレンダリングしたくない場合は、`useAnimationEffect` を使う。
  * アニメーションの途中で値が変わった場合は、その時点の値から新しい値へ再生し直す。
- * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない（`formatter` は次のフレームから新しいものを使う）。
+ * `interpolate`・`duration`・`ease` は再生を始めるときの値を使い、変えても再生し直さない（`formatter` は、再生している間は次のフレームから、再生していないときは描画の後に今の値を変え直して、新しいものを使う）。
+ * `disabled` を `true` にすると再生せず、値が変わった描画でそのまま新しい値を返す。
  * 比較が毎回falseになる値（レンダリング中に作るオブジェクトや配列など）を渡すと
  * 再レンダリングが止まらなくなるため、参照が安定した値を渡すか、`isEqual`を指定すること。
  *
@@ -58,10 +59,13 @@ function useAnimatedValue<T, R>(
   value: T,
   options: UseAnimatedValueOptions<T, R> = {},
 ): R {
+  const disabled = options.disabled ?? false;
   const [displayValue, setDisplayValue] = useState(() =>
     _formatValue(
       options.formatter,
-      options.initialValue !== undefined ? options.initialValue : value,
+      !disabled && options.initialValue !== undefined
+        ? options.initialValue
+        : value,
     ),
   );
 
@@ -77,7 +81,8 @@ function useAnimatedValue<T, R>(
       >,
   );
 
-  return displayValue;
+  // 無効のときは、値が変わった描画でそのまま新しい値を返す（エフェクトを待たない）
+  return disabled ? _formatValue(options.formatter, value) : displayValue;
 }
 
 export default useAnimatedValue;

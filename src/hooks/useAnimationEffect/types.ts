@@ -27,7 +27,9 @@ export type UseAnimationEffectOptions<T, R = T> = {
   /**
    * 2つの値から、`t`（0 〜 1）に応じた値を返す関数（interpolator）を作る関数。
    * d3-interpolate の `interpolate` や `interpolateRgb`、@fringeworks/interpolate の関数を包んだものなどを渡せる。
-   * 数値と日付の場合は省略でき、省略すると線形に補間する（日付は時刻の数値で補間する）
+   * 数値と日付の場合は省略でき、省略すると線形に補間する（日付は時刻の数値で補間する）。
+   * 省略した場合、どちらかの値が有限の数でない（`NaN`・`Infinity`・無効な日付）ときは補間せず、最初のフレームで新しい値にする。
+   * 渡した関数では、有限の数でない値の扱いはその関数に任せる
    * @param a 再生を始める時点の値（途中で値が変わった場合は、その時点の途中の値）
    * @param b 新しい値
    * @returns `t` に応じた値を返す関数
@@ -37,7 +39,8 @@ export type UseAnimationEffectOptions<T, R = T> = {
   /**
    * アニメーションしている値を、返す値（表示する文字列など）に変える関数。
    * `Intl.NumberFormat`・`Intl.DateTimeFormat` などの `format` メソッドを持つオブジェクトも渡せる。
-   * 変えた値が前と同じ（`Object.is`）なら、更新やコールバックを省く。未指定の場合は値をそのまま返す
+   * 変えた値が前と同じ（`Object.is`）なら、更新やコールバックを省く。未指定の場合は値をそのまま返す。
+   * 変えると、再生している間は次のフレームから、再生していないときは描画の後に今の値を変え直して、新しいものを使う
    */
   formatter?: Formatter<T, R>;
 
@@ -54,9 +57,18 @@ export type UseAnimationEffectOptions<T, R = T> = {
   ease?: EasingFunction;
 
   /**
-   * マウントしたときの値。指定すると、この値から `value` へ再生する
+   * マウントしたときの値。指定すると、この値から `value` へ再生する（`disabled` のときは使わない）
    */
   initialValue?: T;
+
+  /**
+   * `true` にすると再生せず、値が変わった描画でそのまま新しい値（`formatter` で変えた値）を返す。
+   * 再生している間に `true` にすると、止めて新しい値にする。
+   * `false` に戻すと、次に値が変わったときから、その時点の値を起点に再生する
+   *
+   * @default false
+   */
+  disabled?: boolean;
 
   /**
    * 値の比較関数。未指定の場合は、日付は時刻で、それ以外は `Object.is` で比較する

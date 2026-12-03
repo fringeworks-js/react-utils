@@ -3,6 +3,11 @@ import type { Formatter } from '@fringeworks/types';
 /**
  * `interpolate` を省略したときの補間。日付は時刻の数値で、それ以外は数値として線形に補間する
  * （数値と日付以外で `interpolate` が無い呼び出しは、オーバーロードの型で防いでいる）
+ *
+ * `a * (1 - t) + b * t` で求め、`t` が 0 と 1 のときにちょうど `a` と `b` になるようにする
+ * （`a + (b - a) * t` では、`t` が 1 でも誤差で `b` に戻らないことがある）。
+ * どちらかが有限の数でない（`NaN`・`Infinity`・無効な日付）場合は、向かう先が決まらないので補間せず、
+ * どの `t` でも `b` を返す（`NaN` から補間し続けて、その後の値に向かえなくなるのを防ぐ）
  */
 export function _interpolateDefault(
   a: unknown,
@@ -10,12 +15,18 @@ export function _interpolateDefault(
 ): (t: number) => unknown {
   if (a instanceof Date && b instanceof Date) {
     const start = a.getTime();
-    const distance = b.getTime() - start;
-    return (t) => new Date(start + distance * t);
+    const end = b.getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      return () => b;
+    }
+    return (t) => new Date(start * (1 - t) + end * t);
   }
   const start = a as number;
-  const distance = (b as number) - start;
-  return (t) => start + distance * t;
+  const end = b as number;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return () => end;
+  }
+  return (t) => start * (1 - t) + end * t;
 }
 
 /**

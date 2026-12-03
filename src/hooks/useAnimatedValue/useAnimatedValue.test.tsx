@@ -166,6 +166,31 @@ describe('useAnimatedValue', () => {
     expect(result.current).toBe('10');
   });
 
+  it('再生していないときに formatter を変えると、今の値を変え直して返す', () => {
+    const { result, rerender } = renderHook(
+      ({ locale }: { locale: string }) =>
+        useAnimatedValue(1234.5, {
+          formatter: new Intl.NumberFormat(locale),
+        }),
+      { initialProps: { locale: 'en-US' } },
+    );
+    expect(result.current).toBe('1,234.5');
+    rerender({ locale: 'de-DE' });
+    expect(result.current).toBe('1.234,5');
+    expect(frames.pendingCount).toBe(0);
+  });
+
+  it('小数でも、最後まで再生するとちょうど新しい値を返す', () => {
+    const { result, rerender } = renderHook(
+      ({ value }: { value: number }) =>
+        useAnimatedValue(value, { duration: 100 }),
+      { initialProps: { value: 97.3 } },
+    );
+    rerender({ value: 2.47 });
+    frames.frame(100);
+    expect(result.current).toBe(2.47);
+  });
+
   it('日付は interpolate を省略でき、時刻で線形に補間する', () => {
     const { result, rerender } = renderHook(
       ({ value }: { value: Date }) =>
@@ -206,6 +231,51 @@ describe('useAnimatedValue', () => {
     rerender({ value: [100] });
     frames.frame(50);
     expect(result.current).toEqual([50]);
+  });
+
+  describe('disabled', () => {
+    it('再生せず、値が変わった描画でそのまま新しい値を返す', () => {
+      const values: string[] = [];
+      const { rerender } = renderHook(
+        ({ value }: { value: number }) => {
+          const result = useAnimatedValue(value, {
+            duration: 100,
+            formatter: (v) => `${v}px`,
+            disabled: true,
+          });
+          values.push(result);
+          return result;
+        },
+        { initialProps: { value: 0 } },
+      );
+      rerender({ value: 100 });
+      // 値が変わった最初の描画から新しい値になり、前の値に戻ることは無い
+      expect(values.slice(values.indexOf('100px'))).not.toContain('0px');
+      expect(values[values.length - 1]).toBe('100px');
+      expect(frames.pendingCount).toBe(0);
+    });
+
+    it('マウントしたときに initialValue から再生しない', () => {
+      const { result } = renderHook(() =>
+        useAnimatedValue(100, { initialValue: 0, disabled: true }),
+      );
+      expect(result.current).toBe(100);
+      expect(frames.pendingCount).toBe(0);
+    });
+
+    it('false に戻すと、次に値が変わったときから再生する', () => {
+      const { result, rerender } = renderHook(
+        ({ value, disabled }: { value: number; disabled: boolean }) =>
+          useAnimatedValue(value, { duration: 100, disabled }),
+        { initialProps: { value: 0, disabled: true } },
+      );
+      rerender({ value: 100, disabled: true });
+      rerender({ value: 100, disabled: false });
+      expect(result.current).toBe(100);
+      rerender({ value: 200, disabled: false });
+      frames.frame(50);
+      expect(result.current).toBe(150);
+    });
   });
 
   it('アンマウントすると再生を止める', () => {
